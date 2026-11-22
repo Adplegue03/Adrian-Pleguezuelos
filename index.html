@@ -1423,9 +1423,9 @@ function styleBtns(cur){ return Object.entries(STYLES).map(([k,s])=>`<button cla
 function freeSlots(){ return G.xi.map((p,i)=>p?-1:i).filter(i=>i>=0); }
 function canPlace(p){ const fs=freeSlots(), sl=FORMATIONS[G.formation]; return fs.filter(i=>fit(p,sl[i][0])>=0); }
 function usedNames(){ return new Set(G.xi.filter(Boolean).map(p=>p.n)); }
-function playerState(p){ if(usedNames().has(p.n)) return "ya en tu XI"; if(!canPlace(p).length) return "sin hueco"; return ""; }
+function playerState(p){ if(usedNames().has(p.n)) return "ya en tu XI"; const tk=G.online?takenBy(p):null; if(tk) return "🔒 fichado por "+esc(tk); if(!canPlace(p).length) return "sin hueco"; return ""; }
 function pool(){
-  const ok=EDS.filter(e=>!G.seen.has(e.id)&&OPT.eras.some((on,i)=>on&&e.year>=ERAS[i][1]&&e.year<=ERAS[i][2]));
+  const eras=G.online&&NET.S?NET.S.opts.eras:OPT.eras; const ok=EDS.filter(e=>!G.seen.has(e.id)&&eras.some((on,i)=>on&&e.year>=ERAS[i][1]&&e.year<=ERAS[i][2]));
   return ok.length?ok:EDS.filter(e=>!G.seen.has(e.id));
 }
 function roll(isSkip){
@@ -1433,7 +1433,7 @@ function roll(isSkip){
   if(isSkip){ if(G.skips<=0) return; G.skips--; }
   if(G.cur) G.seen.add(G.cur.id);
   G.cur=null; G.sel=null; G.rolling=true; G.freeRoll=false; rDraft();
-  const P=pool(); const target=G.online?onlineNextEd():P[Math.floor(Math.random()*P.length)];
+  const P=pool(); const target=P[Math.floor(Math.random()*P.length)];
   let k=0; const el=()=>document.getElementById("roller");
   const iv=setInterval(()=>{ const e=EDS[Math.floor(Math.random()*EDS.length)]; if(el()) el().textContent=`${CLUBS[e.k].n} ${e.season}`; if(++k>12){ clearInterval(iv); G.rolling=false; G.cur=target; G.seen.add(target.id); G.freeRoll=!target.players.some(p=>!playerState(p)); rDraft(); onlineProgress(); } },70);
 }
@@ -1446,6 +1446,7 @@ function pickPlayer(idx){
   if(G.sel && window.innerWidth<860){ const pt=document.querySelector(".pitch"); if(pt) pt.scrollIntoView({behavior:"smooth",block:"center"}); }
 }
 function place(p,i){
+  if(G.online&&!G.granted){ claimPlayer(p,i); return; } G.granted=false;
   G.xi[i]=p; G.picked.add(p.eid); G.cur=null; G.sel=null; G.justPlaced=i; onlineProgress();
   if(!G.xi.includes(null)){ rDraft(); setTimeout(()=>go("review"),650); return; }
   rDraft(); G.justPlaced=-1; window.scrollTo({top:0,behavior:"smooth"});
@@ -1455,7 +1456,9 @@ function rDraft(){
   const avg=n?(G.xi.reduce((s,p,i)=>s+(p?effR(p,sl[i][0]):0),0)/n).toFixed(1):"–";
   let hl=[]; if(G.sel) hl=canPlace(G.sel);
   let panel="";
-  if(G.rolling){
+  if(G.pending){
+    panel=`<div class="card dice-zone"><div class="dice roll">✍️</div><div class="disp" style="font-size:22px;font-weight:800">Fichando a ${esc(G.pending.p.n)}…</div><div class="mut">Comprobando que nadie se te ha adelantado.</div></div>`;
+  } else if(G.rolling){
     panel=`<div class="card dice-zone"><div class="dice roll">🎲</div><div class="roller disp" id="roller">…</div><div class="mut">Sorteando campeón…</div></div>`;
   } else if(!G.xi.includes(null)){
     panel=`<div class="card dice-zone"><div class="dice">✅</div><div class="disp" style="font-size:24px;font-weight:800">¡Once completo!</div></div>`;
@@ -1885,10 +1888,13 @@ function hostHandle(key,d,conn){
         if(S.order.length>=8){ conn&&conn.send({t:"reject",why:"La sala está llena (máximo 8)."}); return; }
         addPlayer(S,key,d.name,d.formation);
       } else { P.online=true; if(d.name&&S.phase==="lobby") P.name=d.name.slice(0,18);
-        if(S.phase==="draft"&&d.draft&&!P.draft?.done&&(!P.draft||cnt(d.draft.xi)>=cnt(P.draft.xi))) P.draft=d.draft; }
+        if(S.phase==="draft"&&d.draft&&!P.draft?.done&&(!P.draft||cnt(d.draft.xi)>=cnt(P.draft.xi))) P.draft=d.draft; if(S.phase==="draft") syncTaken(key); }
       broadcast(); return;
     case "setup": if(!P) return; if(S.phase==="lobby"){ if(d.formation&&FORMATIONS[d.formation]) P.formation=d.formation; if(d.name) P.name=String(d.name).slice(0,18); } if(d.style&&STYLES[d.style]) P.style=d.style; broadcast(); return;
-    case "progress": if(!P||S.phase!=="draft"||P.draft?.done) return; P.draft=d.draft; broadcast(); return;
+    case "progress": if(!P||S.phase!=="draft"||P.draft?.done) return; P.draft=d.draft; syncTaken(key); broadcast(); return;
+    case "claim": { if(!P||S.phase!=="draft"||P.draft?.done) return; S.taken=S.taken||{}; const o=S.taken[d.n];
+      if(o&&o.k!==key){ const by=S.players[o.k]?S.players[o.k].name:"otro jugador"; if(key===NET.key) onDenied(d.n,by); else conn&&conn.send({t:"denied",n:d.n,by}); return; }
+      S.taken[d.n]={k:key,c:d.c}; broadcast(); return; }
     case "done": if(!P||S.phase!=="draft") return; P.draft=Object.assign({},d.draft,{done:true}); if(d.style&&STYLES[d.style]) P.style=d.style; if(d.team) P.team=String(d.team).slice(0,22);
       if(S.order.every(k=>S.players[k].draft&&S.players[k].draft.done)) buildLeague(); broadcast(); return;
     case "ack": if(!P) return; P.ack=Math.max(P.ack,d.n); checkAdvance(); broadcast(); return;
@@ -1897,14 +1903,16 @@ function hostHandle(key,d,conn){
   if(!isHost) return;
   switch(d.t){
     case "opts": if(S.phase!=="lobby") return; Object.assign(S.opts,d.opts); broadcast(); return;
-    case "start": if(S.phase!=="lobby") return; S.phase="draft"; S.seed=Math.floor(Math.random()*1e9); S.order.forEach(k=>{S.players[k].draft=null;S.players[k].ack=-1;}); broadcast(); return;
+    case "start": if(S.phase!=="lobby") return; S.phase="draft"; S.taken={}; S.seed=Math.floor(Math.random()*1e9); S.order.forEach(k=>{S.players[k].draft=null;S.players[k].ack=-1;}); broadcast(); return;
     case "kick": if(d.k===S.host) return; removePlayer(d.k); for(const c of NET.conns) if(c.key===d.k){ try{c.send({t:"reject",why:"El anfitrión te ha sacado de la sala."});}catch(e){} }
       if(S.phase==="draft"&&S.order.every(k=>S.players[k].draft&&S.players[k].draft.done)) buildLeague(); broadcast(); return;
-    case "rematch": S.phase="lobby"; S.league=null; S.order.forEach(k=>{S.players[k].draft=null;S.players[k].ack=-1;delete S.players[k].team;}); broadcast(); return;
+    case "rematch": S.phase="lobby"; S.league=null; S.taken={}; S.order.forEach(k=>{S.players[k].draft=null;S.players[k].ack=-1;delete S.players[k].team;}); broadcast(); return;
   }
 }
 const cnt=xi=>(xi||[]).filter(Boolean).length;
-function removePlayer(k){ const S=NET.S; delete S.players[k]; S.order=S.order.filter(x=>x!==k); }
+function removePlayer(k){ const S=NET.S; delete S.players[k]; S.order=S.order.filter(x=>x!==k); if(S.taken) for(const n in S.taken) if(S.taken[n].k===k) delete S.taken[n]; }
+// el anfitrión recalcula los bloqueos de un jugador a partir de su once real (libera fichajes que no llegaron a colocarse)
+function syncTaken(k){ const S=NET.S, P=S.players[k]; S.taken=S.taken||{}; const mine=new Set(((P.draft&&P.draft.xi)||[]).filter(Boolean).map(c=>decodeP(c).n)); for(const n in S.taken) if(S.taken[n].k===k&&!mine.has(n)) delete S.taken[n]; for(const n of mine) if(!S.taken[n]) S.taken[n]={k}; }
 function decodeP(c){ const [e,j]=c.split(".").map(Number); return EDS[e].players[j]; }
 function encodeP(p){ return p.eid+"."+EDS[p.eid].players.indexOf(p); }
 function teamSide(t){
@@ -1985,6 +1993,7 @@ function connectToHost(){
 }
 function clientRecv(d){
   if(d.t==="state") onState(d.S);
+  else if(d.t==="denied") onDenied(d.n,d.by);
   else if(d.t==="reject"){ leaveLocal(); modal(`<h3>No puedes entrar</h3><p>${esc(d.why)}</p><button class="btn pri" style="width:100%" data-act="close">Vale</button>`); }
   else if(d.t==="closed"){ leaveLocal(); modal(`<h3>Sala cerrada</h3><p>El anfitrión ha cerrado la sala.</p><button class="btn pri" style="width:100%" data-act="close">Vale</button>`); }
 }
@@ -2010,7 +2019,8 @@ function onState(S){
     case "draft":
       if(!G||!G.online||G.code!==S.code||G.seed!==S.seed) initOnlineDraft(me.draft);
       if(me.draft&&me.draft.done){ go2("owait"); }
-      else if(scr==="draft") draftHud(); else if(scr==="review") {} else go("draft");
+      else if(scr==="draft"){ checkPending(); draftHud(); if(!G.rolling&&!G.pending){ if(G.cur) G.freeRoll=!G.cur.players.some(p=>!playerState(p)); if(G.sel&&playerState(G.sel)) G.sel=null; const y=window.scrollY; rDraft(); window.scrollTo(0,y); } }
+      else if(scr==="review") {} else go("draft");
       break;
     case "league": case "final": {
       ensureLeagueG();
@@ -2034,10 +2044,14 @@ function initOnlineDraft(d){
   const S=NET.S, me=S.players[NET.key];
   G={screen:"draft",online:true,code:S.code,seed:S.seed,formation:me.formation,style:me.style||"eq",name:me.name,blind:S.opts.blind,
      xi:Array(11).fill(null),skips:S.opts.skips,seen:new Set(),picked:new Set(),cur:null,sel:null,rolling:false,justPlaced:-1,freeRoll:false,tour:null,match:null,
-     seq:seededOrder(S),ptr:0};
+     ptr:0};
   if(d){ G.xi=d.xi.map(c=>c?decodeP(c):null); G.ptr=d.ptr||0; G.skips=d.skips; (d.seen||[]).forEach(x=>G.seen.add(x)); G.xi.forEach(p=>p&&G.picked.add(p.eid)); if(d.cur!=null){ G.cur=EDS[d.cur]; G.freeRoll=!G.cur.players.some(p=>!playerState(p)); } }
 }
-function onlineNextEd(){ while(G.ptr<G.seq.length&&G.seen.has(G.seq[G.ptr])) G.ptr++; const id=G.ptr<G.seq.length?G.seq[G.ptr++]:G.seq[Math.floor(Math.random()*G.seq.length)]; return EDS[id]; }
+function takenBy(p){ const S=NET.S; const t=S&&S.taken&&S.taken[p.n]; if(!t||t.k===NET.key) return null; const P=S.players[t.k]; return P?P.name:"otro"; }
+function claimPlayer(p,i){ G.pending={p,i}; G.sel=null; rDraft(); send({t:"claim",n:p.n,c:encodeP(p)}); checkPending();
+  setTimeout(()=>{ if(G&&G.pending&&G.pending.p===p){ G.pending=null; toast("Sin respuesta de la sala, inténtalo de nuevo"); rDraft(); } },8000); }
+function checkPending(){ if(!G||!G.pending) return; const t=NET.S.taken&&NET.S.taken[G.pending.p.n]; if(t&&t.k===NET.key){ const {p,i}=G.pending; G.pending=null; G.granted=true; place(p,i); } }
+function onDenied(n,by){ if(G&&G.pending&&G.pending.p.n===n){ G.pending=null; } if(G&&G.cur) G.freeRoll=!G.cur.players.some(p=>!playerState(p)); toast(`🔒 ¡${by} ha fichado antes a ${n}!`); if(G&&G.screen==="draft") rDraft(); }
 function draftState(done){ return {xi:G.xi.map(p=>p?encodeP(p):null),ptr:G.ptr,skips:G.skips,seen:[...G.seen],cur:G.cur?G.cur.id:null,done:!!done}; }
 function onlineProgress(){ if(G&&G.online) send({t:"progress",draft:draftState(false)}); }
 function draftHud(){ const el=document.getElementById("ohud"); if(el) el.innerHTML=friendsChips(); }
@@ -2087,7 +2101,7 @@ function rLobby(){
       <div class="row wrap">${ERAS.map((e,i)=>`<button class="chip ${S.opts.eras[i]?"on":""}" ${isHost?`data-act="oera" data-i="${i}"`:"disabled"}>${e[0]}</button>`).join("")}</div>
       <div class="tog" style="margin-top:12px"><div><b>Modo a ciegas</b><div class="mut" style="font-size:12.5px">Valoraciones ocultas durante el sorteo.</div></div><button class="sw ${S.opts.blind?"on":""}" ${isHost?`data-act="oblind"`:"disabled"}></button></div>
       <div class="tog" style="margin-top:8px"><div><b>Completar con campeones históricos</b><div class="mut" style="font-size:12.5px">La liga tendrá al menos 6 equipos: vuestros onces + campeones de verdad.</div></div><button class="sw ${S.opts.fill?"on":""}" ${isHost?`data-act="ofill"`:"disabled"}></button></div>
-      <div class="mut" style="font-size:12.5px;margin-top:12px;line-height:1.5">📋 <b>Formato:</b> todos sortean los <b>mismos campeones en el mismo orden</b>. Con los onces hechos se juega una liga todos contra todos y los dos primeros disputan la <b>final</b>.</div>
+      <div class="mut" style="font-size:12.5px;margin-top:12px;line-height:1.5">📋 <b>Formato:</b> cada uno sortea sus campeones <b>al azar</b>, pero cada jugador solo puede ficharlo <b>uno</b>: si te lo quitan antes, te aparecerá bloqueado. Con los onces hechos se juega una liga todos contra todos y los dos primeros disputan la <b>final</b>.</div>
       <div style="margin-top:14px">${isHost?`<button class="btn gold big" data-act="ostart">🎲 Empezar el sorteo</button>${S.order.length<2?`<div class="mut" style="font-size:12px;text-align:center;margin-top:6px">Puedes empezar solo, pero es mejor con amigos.</div>`:""}`:`<div class="banner" style="text-align:center">Esperando a que el anfitrión empiece el sorteo…</div>`}</div>
     </div>
   </div></div>`;
