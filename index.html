@@ -172,7 +172,7 @@ table.tb{width:100%;border-collapse:collapse;font-size:13.5px}
 .vs .x{font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-weight:800;color:var(--mut);font-size:22px}
 .res-l{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid rgba(255,255,255,.06);font-size:14px}
 .res-l .st{width:34px;font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-weight:700;color:var(--mut)}
-.res-l .sc{font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-weight:800;font-size:18px;width:64px;text-align:center}
+.res-l .sc{font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-weight:800;font-size:18px;min-width:64px;text-align:center;white-space:nowrap;padding:0 6px}
 .res-l .w{color:var(--ok)}.res-l .d{color:var(--warn)}.res-l .lo{color:var(--bad)}
 
 /* MATCH */
@@ -1636,7 +1636,7 @@ function playMatch(){
 }
 function processEv(ev){
   const M=G.match;
-  if(M.res.playable&&ev.t==="goal"&&ev.s===1){ M.sc=[M.sc[0],M.sc[1]+1]; ev=Object.assign({},ev,{sc:[...M.sc]}); }
+  if(M.res.playable&&ev.t==="goal"&&(M.res.live||ev.s===1)){ M.sc=M.sc.map((v,i)=>i===ev.s?v+1:v); ev=Object.assign({},ev,{sc:[...M.sc]}); }
   else if(ev.sc&&!M.res.playable) M.sc=ev.sc;
   M.shown.unshift(ev); return ev;
 }
@@ -1644,10 +1644,11 @@ function tick(){
   const M=G.match; if(!M||M.done||G.screen!=="match") return;
   if(M.paused){ if(!M.inMoment) timer=setTimeout(tick,200); return; }
   const f=M.frames[M.i]; if(!f){ finishMatch(); return; }
-  if(f.check){ M.i++; M.ei=0; playableCheck(); return; }
+  if(f.check){ M.i++; M.ei=0; if(M.res.live) liveCheck(); else playableCheck(); return; }
   let wait=M.fast?0:280/M.speed; let goal=false; M.ei=M.ei||0;
   while(M.ei<f.ev.length){ const ev=f.ev[M.ei++];
     if(ev.t==="moment"){ M.min=f.m; M.fast=false; updateMatch(goal); runMoment(ev,()=>{ timer=setTimeout(tick,600/M.speed); }); return; }
+    if(ev.t==="omoment"){ const v=liveOpp(ev); if(!v){ M.ei--; M.min=f.m; M.waitTxt=`⏳ ${M.desc[ev.s].name} está jugando su ocasión…`; updateMatch(goal); timer=setTimeout(tick,400); return; } M.waitTxt=null; if(v.goal){ M.sc=M.sc.map((x,i)=>i===ev.s?x+1:x); goal=true; M.res.goals.push({s:ev.s,m:ev.m,n:v.n,a:v.a}); M.shown.unshift({m:ev.m,t:"goal",s:ev.s,txt:`¡Gol de ${M.desc[ev.s].name}! Lo marca ${v.n}.`+(v.a?` Pase de ${v.a}.`:""),sc:[...M.sc]}); } else M.shown.unshift({m:ev.m,t:"save",s:ev.s,txt:`${M.desc[ev.s].name} no aprovecha su ocasión.`}); if(!M.fast) wait=Math.max(wait,goal?900/M.speed:400/M.speed); continue; }
     processEv(ev); if(ev.t==="goal"){ goal=true; if(!M.fast) wait=Math.max(wait,900/M.speed); } if(ev.t==="ht"&&!M.fast) wait=1000/M.speed; if(ev.t==="pk"&&!M.fast) wait=800/M.speed; }
   M.ei=0; M.i++; M.min=f.m; updateMatch(goal);
   if(f.end){ finishMatch(); return; }
@@ -1696,7 +1697,7 @@ function updateMatch(goalFlash){
   if(s1.textContent!=String(M.sc[1])){ s1.textContent=M.sc[1]; if(goalFlash){s1.classList.remove("flash");void s1.offsetWidth;s1.classList.add("flash");} }
   const endM=M.res.et?120:90;
   const pk=M.shown.filter(x=>x.t==="pk").length;
-  document.getElementById("clk").textContent=M.done?(M.res.pens?`Final · penaltis ${M.res.pens.sc[0]}-${M.res.pens.sc[1]}`:M.res.et?"Final · prórroga":"Final"):pk?`Penaltis ${pk}`:(M.min||0)+"'";
+  document.getElementById("clk").textContent=M.waitTxt&&!M.done?M.waitTxt:M.done?(M.res.pens?`Final · penaltis ${M.res.pens.sc[0]}-${M.res.pens.sc[1]}`:M.res.et?"Final · prórroga":"Final"):pk?`Penaltis ${pk}`:(M.min||0)+"'";
   document.getElementById("prg").style.width=Math.min(100,(M.min||0)/endM*100)+"%";
   document.getElementById("sc0").innerHTML=scorersHTML(0); document.getElementById("sc1").innerHTML=scorersHTML(1);
   const fd=document.getElementById("feed"); const had=+(fd.dataset.n||0); const diff=M.shown.length-had;
@@ -2203,7 +2204,7 @@ function openMomentUI(){
 function myKit(oc){ const h=c=>[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)); const [a,b,c]=h(oc), [x,y,z]=h("#4fd6ff"); return Math.hypot(a-x,b-y,c-z)<190||(c>140&&c>a+40)?"#ff9f43":"#4fd6ff"; }
 function setup3D(cv){
   const s=MOM.s, M=G.match; const st=new Stage3D(cv); MOM.st=st;
-  const oc=M.desc[1];
+  const oc=M.desc[M.me===1?0:1];
   const uc=myKit(oc.c1); MOM.g3={us:s.us.map(u=>st.player(uc,"#0b1433",shortName(u.p.n),{socks:uc})),
     them:s.them.map(()=>st.player(colOf(oc.c1),oc.c2===oc.c1?"#111":oc.c2,null)),
     gk:st.player("#ffd166","#222",null,{socks:"#ffd166"})};
@@ -2379,7 +2380,8 @@ function interactivePens(done){
   const oa=ordr(U,sl), ob=ordr(O,osl); const ugk=U.xi[sl.findIndex(x=>x[0]==="POR")], ogk=O.xi[osl.findIndex(x=>x[0]==="POR")];
   const P={sc:[0,0],k:0,log:[[],[]],done};
   const w=document.createElement("div"); w.className="mom"; w.id="mom"; document.body.appendChild(w);
-  function header(){ return `<div class="mom-top"><span class="chip">🎯 Penaltis</span><span class="mom-sc">${esc(M.desc[0].name)} <b>${P.sc[0]}-${P.sc[1]}</b> ${esc(M.desc[1].name)}</span></div>
+  const dU=M.desc[M.me===1?1:0], dO=M.desc[M.me===1?0:1];
+  function header(){ return `<div class="mom-top"><span class="chip">🎯 Penaltis</span><span class="mom-sc">${esc(dU.name)} <b>${P.sc[0]}-${P.sc[1]}</b> ${esc(dO.name)}</span></div>
     <div class="pk-dots">${[0,1].map(s=>`<div>${P.log[s].map(x=>x?"🟢":"🔴").join("")}${"⚪".repeat(Math.max(0,5-P.log[s].length))}</div>`).join("")}</div>`; }
   function decided(){ const a=P.log[0].length,b=P.log[1].length; if(a<=5&&b<=5){ if(P.sc[0]+(5-a)<P.sc[1]||P.sc[1]+(5-b)<P.sc[0]) return true; if(a===5&&b===5) return P.sc[0]!==P.sc[1]; return false; } return a===b&&P.sc[0]!==P.sc[1]; }
   function next(){ if(decided()){ if(PST){ PST.dispose(); PST=null; } w.innerHTML=header()+`<div class="pk-res">${P.sc[0]>P.sc[1]?"🏆 ¡Ganáis la tanda!":"💔 Perdéis la tanda"}</div>`; setTimeout(()=>{ w.remove(); done({sc:P.sc,w:P.sc[0]>P.sc[1]?0:1}); },1800); return; }
@@ -2414,7 +2416,7 @@ function interactivePens(done){
   }
   function myKick(){ const i=oa[P.log[0].length%oa.length]; const p=U.xi[i];
     const cv=penCanvas(`Lanza <b>${esc(p.n)}</b>: <b>arrastra el dedo hasta el punto de la portería</b> donde quieras meterla. Cuanto más rápido, más fuerte.`);
-    const use3=loadThree(); let S=null; if(use3){ try{ S=penStage(cv,p,myKit(M.desc[1].c1),"#0b1433","#ffd166"); }catch(e){ S=null; } }
+    const use3=loadThree(); let S=null; if(use3){ try{ S=penStage(cv,p,myKit(dO.c1),"#0b1433","#ffd166"); }catch(e){ S=null; } }
     if(!S){ cv.width=cv.clientWidth; cv.height=cv.clientHeight; const ctx=cv.getContext("2d"); ctx.fillStyle="#145a32"; ctx.fillRect(0,0,cv.width,cv.height); ctx.strokeStyle="#fff"; ctx.lineWidth=3; ctx.strokeRect(cv.width*.25,cv.height*.08,cv.width*.5,cv.height*.32); }
     let a=null, path=[];
     cv.addEventListener("pointerdown",e=>{ a={x:e.clientX,y:e.clientY,t:performance.now()}; path=[{px:e.clientX,py:e.clientY}]; });
@@ -2431,7 +2433,7 @@ function interactivePens(done){
       const inG=tx>26&&tx<74&&ty>6.5; const saved=inG&&Math.abs(tx-dive)<reach&&Math.random()<.85; const ok=inG&&!saved;
       P.log[0].push(ok); if(ok) P.sc[0]++; result(ok?"¡GOL!":saved?"¡PARADA!":"¡FUERA!",ok?"#ffd166":"#ff6b81"); setTimeout(next,1300); });
   }
-  function theirKick(){ const i=ob[P.log[1].length%ob.length]; const p=O.xi[i]; const oc=M.desc[1];
+  function theirKick(){ const i=ob[P.log[1].length%ob.length]; const p=O.xi[i]; const oc=dO;
     const cv=penCanvas(`Lanza <b>${esc(p.n)}</b>. ¿Hacia dónde se tira <b>${esc(shortName(ugk.n))}</b>?`,`<div class="row" style="justify-content:center;gap:10px;margin-top:10px"><button class="btn big" style="width:auto" data-dive="0">⬅️</button><button class="btn big" style="width:auto" data-dive="1">⏺</button><button class="btn big" style="width:auto" data-dive="2">➡️</button></div>`);
     let S=null; if(loadThree()){ try{ S=penStage(cv,p,colOf(oc.c1),oc.c2===oc.c1?"#111":oc.c2,"#3ee08f"); }catch(e){ S=null; } }
     w.querySelectorAll("[data-dive]").forEach(b=>b.addEventListener("click",()=>{ w.querySelectorAll("[data-dive]").forEach(x=>x.disabled=true);
@@ -2454,18 +2456,200 @@ function playMatchInteractive(){
 }
 // llamado por tick() cuando aparece un evento "moment"
 function runMoment(ev,resume){
-  const M=G.match; M.paused=true; M.inMoment=true;
+  const M=G.match; M.paused=true; M.inMoment=true; const sd=M.me>=0?M.me:0;
   launchMoment(ev.m,(r,txt)=>{
     M.inMoment=false; M.paused=false;
-    const st=M.res.stats[0]; st.sh++;
-    if(r.goal){ M.sc=[M.sc[0]+1,M.sc[1]]; st.ot++; const g={s:0,m:ev.m,n:r.p.n,a:r.a&&r.a.n}; M.res.goals.push(g);
-      const i=M.res.U.xi.indexOf(r.p); if(i>=0) M.res.rat[0][i]=+Math.min(10,M.res.rat[0][i]+1.2).toFixed(1); if(r.a){ const j=M.res.U.xi.indexOf(r.a); if(j>=0) M.res.rat[0][j]=+Math.min(10,M.res.rat[0][j]+.7).toFixed(1); }
-      M.shown.unshift({m:ev.m,t:"goal",s:0,txt:txt+(r.a?` Pase de ${r.a.n}.`:""),sc:[...M.sc]}); }
-    else { if(r.shot) st.ot+=0; M.shown.unshift({m:ev.m,t:r.shot?"save":"info2",s:0,txt}); }
+    const st=M.res.stats[sd]; st.sh++;
+    if(r.goal){ M.sc=M.sc.map((v,i)=>i===sd?v+1:v); st.ot++; const g={s:sd,m:ev.m,n:r.p.n,a:r.a&&r.a.n}; M.res.goals.push(g);
+      const i=M.res.U.xi.indexOf(r.p); if(i>=0) M.res.rat[sd][i]=+Math.min(10,M.res.rat[sd][i]+1.2).toFixed(1); if(r.a){ const j=M.res.U.xi.indexOf(r.a); if(j>=0) M.res.rat[sd][j]=+Math.min(10,M.res.rat[sd][j]+.7).toFixed(1); }
+      M.shown.unshift({m:ev.m,t:"goal",s:sd,txt:txt+(r.a?` Pase de ${r.a.n}.`:""),sc:[...M.sc]}); }
+    else { M.shown.unshift({m:ev.m,t:r.shot?"save":"info2",s:sd,txt}); }
+    if(M.res.live) send({t:"mres",r:M.liveRef.r,j:M.liveRef.j,side:sd,i:ev.i,goal:!!r.goal,n:r.goal?r.p.n:null,a:r.goal&&r.a?r.a.n:null});
     updateMatch(!!r.goal); resume();
   });
 }
 
+// ================== PARTIDOS JUGABLES ONLINE (1 vs 1) ==================
+// Cada humano juega en 3D las ocasiones de su equipo; el rival (humano) juega las suyas a la vez.
+// Si empatan dos amigos: tanda de penaltis 1 vs 1 (uno chuta deslizando, el otro elige la estirada).
+const isLive=()=>NET.S&&NET.S.opts&&NET.S.opts.live!==false;
+// ---------- ANFITRIÓN ----------
+function createLive(a,b){
+  const C=NET.S.cup, tA=C.teams[a], tB=C.teams[b]; const human=[!!tA.k,!!tB.k];
+  const A=teamSide(tA), B=teamSide(tB); const base=simulateMatch(A,B,false);
+  const SH=["goal","save","miss","post","pmiss"];
+  const ev=base.ev.filter(x=>!(x.s!==undefined&&human[x.s]&&SH.includes(x.t))&&x.t!=="end"&&x.t!=="ht").map(x=>{ const y=Object.assign({},x); delete y.sc; return y; });
+  ev.push({m:45,t:"ht",txt:"Descanso."});
+  const mom=[[],[]];
+  for(const s of [0,1]) if(human[s]){
+    const gs=base.goals.filter(g=>g.s===s).length; const N=clamp(gs+2+(Math.random()<.4?1:0),3,5);
+    let mins=[...new Set(base.ev.filter(x=>x.s===s&&SH.includes(x.t)).map(x=>x.m))];
+    while(mins.length<N){ const m=3+Math.floor(Math.random()*85); if(!mins.includes(m)) mins.push(m); }
+    mom[s]=mins.sort(()=>Math.random()-.5).slice(0,N).sort((x,y)=>x-y);
+  }
+  const cpuGoals=base.goals.filter(g=>!human[g.s]);
+  return {a,b,live:true,done:false,human,ev,mom,mr:[[],[]],ended:[!human[0],!human[1]],stats:base.stats,rat:base.rat,cpuGoals,et:false,pens:null,pensStage:false,dp:null,t0:Date.now()};
+}
+function liveSideOf(m,key){ const C=NET.S.cup; if(C.teams[m.a].k===key) return 0; if(C.teams[m.b].k===key) return 1; return -1; }
+function duelHandle(key,d){
+  const S=NET.S, C=S.cup; if(!C||d.r!==C.r) return; const m=C.res[C.r][d.j]; if(!m||!m.live||m.done) return;
+  const side=liveSideOf(m,key);
+  if(d.t==="mres"){ if(side!==d.side||d.i==null||d.i>=m.mom[side].length) return; m.mr[side][d.i]={goal:!!d.goal,n:d.n,a:d.a}; }
+  else if(d.t==="mend"){ if(side<0) return; for(let i=0;i<m.mom[side].length;i++) if(!m.mr[side][i]) m.mr[side][i]={goal:false}; m.ended[side]=true; tryRegulation(m); }
+  else if(d.t==="mpens"){ if(side<0||!m.pensStage||m.human[0]&&m.human[1]) return; m.pens=d.sc; m.winner=d.sc[0]>d.sc[1]?0:1; finishLive(m); }
+  else if(d.t==="pshot"||d.t==="pdive"){ const dp=m.dp; if(!dp||dp.done||d.k!==dp.turn.k) return;
+    if(d.t==="pshot"&&side===dp.turn.side) dp.turn.shot={tx:+d.tx,th:+d.th,pow:+d.pow,spin:+d.spin||0};
+    if(d.t==="pdive"&&side===1-dp.turn.side) dp.turn.dive={d:clamp(+d.d,0,2)};
+    if(dp.turn.shot&&dp.turn.dive) resolveKick(m); }
+  broadcast();
+}
+function liveGoals(m){ const g=m.cpuGoals.slice(); for(const s of [0,1]) m.mom[s].forEach((mi,i)=>{ const r=m.mr[s][i]; if(r&&r.goal) g.push({s,m:mi,n:r.n,a:r.a}); }); return g.sort((x,y)=>x.m-y.m); }
+function tryRegulation(m){
+  if(!m.ended[0]||!m.ended[1]||m.pensStage||m.done) return;
+  m.goals=liveGoals(m); m.sc=[0,1].map(s=>m.goals.filter(g=>g.s===s).length);
+  if(m.sc[0]!==m.sc[1]){ m.winner=m.sc[0]>m.sc[1]?0:1; finishLive(m); return; }
+  m.pensStage=true;
+  if(m.human[0]&&m.human[1]) startDuelPens(m);
+}
+function finishLive(m){
+  if(!m.goals){ m.goals=liveGoals(m); m.sc=[0,1].map(s=>m.goals.filter(g=>g.s===s).length); }
+  m.done=true; m.dp=m.dp&&Object.assign({},m.dp,{done:true});
+}
+function takersOf(t){ const sd=teamSide(t); const sl=FORMATIONS[sd.fname]; const gi=sl.findIndex(x=>x[0]==="POR");
+  const ord=sd.xi.map((p,i)=>i).filter(i=>i!==gi).sort((x,y)=>(SHOOT_W[sl[y][0]]+sd.xi[y].r/10)-(SHOOT_W[sl[x][0]]+sd.xi[x].r/10));
+  return {takers:ord.map(i=>({n:sd.xi[i].n,r:sd.xi[i].r})),gk:{n:sd.xi[gi].n,r:sd.xi[gi].r}}; }
+function startDuelPens(m){
+  const C=NET.S.cup; const A=takersOf(C.teams[m.a]), B=takersOf(C.teams[m.b]);
+  m.dp={sides:[A,B],kicks:[],sc:[0,0],done:false,turn:null}; nextKickTurn(m);
+}
+function pensDecided(dp){ const a=dp.kicks.filter(k=>k.side===0).length, b=dp.kicks.filter(k=>k.side===1).length;
+  if(a<=5&&b<=5){ if(dp.sc[0]+(5-a)<dp.sc[1]||dp.sc[1]+(5-b)<dp.sc[0]) return true; if(a===5&&b===5) return dp.sc[0]!==dp.sc[1]; return false; }
+  return a===b&&dp.sc[0]!==dp.sc[1]; }
+function nextKickTurn(m){ const dp=m.dp; const k=dp.kicks.length; const side=k%2; const tk=dp.sides[side].takers; const sh=tk[Math.floor(k/2)%tk.length];
+  dp.turn={k,side,shooter:sh,keeper:dp.sides[1-side].gk,shot:null,dive:null,t:Date.now()}; }
+function resolveKick(m){
+  const dp=m.dp, T=dp.turn; const sh=T.shooter, gk=T.keeper; const sht=T.shot;
+  const sx=.3+(92-sh.r)/14+Math.max(0,sht.pow-1.05)*3; const tx=sht.tx+gauss()*sx, th=Math.max(0,sht.th+gauss()*sx*.6+(sht.pow>1.1?(sht.pow-1.1)*12*Math.random():0));
+  const from={x:50,y:24,h:0}; const v=solveShot(from,tx,th,26+sht.pow*22,sht.spin*.6);
+  const X=makeShot({from,v,spin:sht.spin*.6,gk:{x:50,y:7.2,r:gk.r,mode:"guess",guess:{x:50+[-5.6,0,5.6][T.dive.d]+gauss()*.4,h:Math.random()*2.6},reach:6.2,vmax:17+(gk.r-75)*.25,tr:.06}});
+  const path=[]; let acc=0; while(!X.res&&X.t<6){ shotTick(X,1/240); acc+=1/240; if(acc>=1/30){ acc=0; path.push([+X.b.x.toFixed(2),+X.b.y.toFixed(2),+X.b.h.toFixed(2),+X.gk.x.toFixed(2),+X.gk.h.toFixed(2),X.net?1:0]); } }
+  path.push([+X.b.x.toFixed(2),+X.b.y.toFixed(2),+X.b.h.toFixed(2),+X.gk.x.toFixed(2),+X.gk.h.toFixed(2),X.net?1:0]);
+  const ok=X.res==="goal"||X.res==="postin"; if(ok) dp.sc[T.side]++;
+  dp.kicks.push({side:T.side,ok,res:X.res,path,shooter:sh.n,keeper:gk.n});
+  if(pensDecided(dp)){ dp.done=true; dp.turn=null; m.pens=dp.sc.slice(); m.winner=dp.sc[0]>dp.sc[1]?0:1; finishLive(m); }
+  else nextKickTurn(m);
+}
+// jugadas de jugadores desconectados o que no responden
+function duelJanitor(){
+  if(!NET.host||!NET.S||NET.S.phase!=="cup") return; const S=NET.S, C=S.cup; const arr=C.res[C.r]||[]; let ch=false; const now=Date.now();
+  arr.forEach(m=>{ if(!m.live||m.done) return; const C2=C.teams;
+    for(const s of [0,1]){ const t=C2[s===0?m.a:m.b]; const P=t.k&&S.players[t.k]; if(!m.ended[s]&&(!P||!P.online)){ m.mom[s].forEach((mi,i)=>{ if(!m.mr[s][i]) m.mr[s][i]={goal:Math.random()<.28,n:t.k?teamSide(t).xi[9].n:"",a:null}; }); m.ended[s]=true; ch=true; tryRegulation(m); } }
+    if(m.pensStage&&!m.dp&&!m.done&&now-(m.pensT||(m.pensT=now))>90000){ m.pens=Math.random()<.5?[4,3]:[3,4]; m.winner=m.pens[0]>m.pens[1]?0:1; finishLive(m); ch=true; }
+    const dp=m.dp; if(dp&&!dp.done&&dp.turn){ const T=dp.turn; const sP=S.players[C2[T.side===0?m.a:m.b].k], kP=S.players[C2[T.side===0?m.b:m.a].k];
+      const late=now-T.t>30000;
+      if(!T.shot&&(late||!sP||!sP.online)){ T.shot={tx:50+(Math.random()<.5?-6:6),th:Math.random()*3.5,pow:.9,spin:0}; ch=true; }
+      if(!T.dive&&(late||!kP||!kP.online)){ T.dive={d:Math.floor(Math.random()*3)}; ch=true; }
+      if(T.shot&&T.dive){ resolveKick(m); ch=true; } } });
+  if(ch){ checkAdvance(); broadcast(); }
+}
+setInterval(duelJanitor,2000);
+
+// ---------- CLIENTE ----------
+function liveMatchRef(){ const M=G&&G.match; if(!M||!M.liveRef||!NET.S||!NET.S.cup) return null; const r=NET.S.cup.res[M.liveRef.r]; return r&&r[M.liveRef.j]; }
+function liveOpp(ev){ const m=liveMatchRef(); if(!m) return {goal:false}; return m.mr[ev.s]&&m.mr[ev.s][ev.i]; }
+function startLive(n,j,me){
+  const S=NET.S, C=S.cup, m=C.res[n][j]; const tA=C.teams[m.a], tB=C.teams[m.b];
+  const xiOf=t=>t.k?{xi:S.players[t.k].draft.xi.map(decodeP),fname:S.players[t.k].formation}:{xi:EDS[t.e].xi,fname:EDS[t.e].formation};
+  const sides=[teamSide(tA),teamSide(tB)];
+  const ev=m.ev.map(x=>Object.assign({},x));
+  m.mom[me].forEach((mi,i)=>ev.push({m:mi,t:"moment",s:me,i}));
+  if(m.human[1-me]) m.mom[1-me].forEach((mi,i)=>ev.push({m:mi,t:"omoment",s:1-me,i}));
+  ev.sort((x,y)=>x.m-y.m||((x.t==="moment"||x.t==="omoment")?1:-1));
+  const res={live:true,playable:true,ko:true,sc:[0,0],pens:null,et:false,winner:null,ev,stats:JSON.parse(JSON.stringify(m.stats)),rat:m.rat.map(a=>a.slice()),goals:m.cpuGoals.map(g=>Object.assign({},g)),U:sides[me],O:sides[1-me]};
+  const rn=roundName(C.res[n].length*2), isFinal=C.res[n].length===1;
+  const vs=m.human[0]&&m.human[1];
+  startPlayback({res,desc:[teamDesc(tA),teamDesc(tB)],me,xi:[xiOf(tA),xiOf(tB)],title:(isFinal?"🏆 ":"")+rn+(vs?" · 🎮 1 vs 1":" · 🎮"),idx:n,liveRef:{r:n,j},onLive:liveOnState,onFinish:()=>{
+    const arr=C.res[n]; const others=arr.filter((x,k)=>k!==j); let extra=others.length?`<div class="sec-t">Resto de la ronda</div>`+others.map(resLine).join(""):"";
+    const w=G.match.res.winner; let verdict; if(w===me) verdict=isFinal?"🏆 ¡CAMPEONES!":(arr.length===2?"✅ ¡A la final!":"✅ ¡A semifinales!"); else verdict=isFinal?"🥈 Subcampeones":"❌ Eliminado";
+    if(G.match.res.pens) extra=`<div class="mut" style="text-align:center;margin:6px 0">Penaltis: ${G.match.res.pens.sc[0]}-${G.match.res.pens.sc[1]}</div>`+extra;
+    return {verdict,extra};
+  },cont:"owatched"});
+}
+function liveCheck(){ const M=G.match; if(!M.mendSent){ M.mendSent=true; send({t:"mend",r:M.liveRef.r,j:M.liveRef.j}); } M.paused=true; M.inMoment=true; M.waitLive=true; liveOnState(); }
+function liveOnState(){
+  const M=G&&G.match; if(!M||!M.liveRef||M.done) return; const m=liveMatchRef(); if(!m) return;
+  if(M.waitLive&&!M.pensOpen){
+    if(m.done&&!m.dp){ return liveFinish(m); }
+    if(m.pensStage&&!(m.human[0]&&m.human[1])&&!M.pensOpen){ M.pensOpen=true; M.waitTxt="🎯 ¡Penaltis!"; updateMatch(false);
+      interactivePens(p=>{ const sc=M.me===0?p.sc:[p.sc[1],p.sc[0]]; send({t:"mpens",r:M.liveRef.r,j:M.liveRef.j,sc}); M.waitTxt="⏳ Cerrando el partido…"; updateMatch(false); }); return; }
+    if(m.dp&&!M.pensOpen){ M.pensOpen=true; duelPensOpen(); }
+    if(!m.pensStage&&!m.done){ const op=M.desc[1-M.me].name; M.waitTxt=`⏳ Esperando a que ${op} termine su partido…`; updateMatch(false); }
+  }
+  if(M.duel) duelPensUpdate();
+  if(M.pensOpen&&m.done&&!m.dp&&!document.getElementById("mom")) liveFinish(m);
+}
+function liveFinish(m){
+  const M=G.match; if(M.finishing) return; M.finishing=true; const r=M.res;
+  r.sc=m.sc.slice(); M.sc=m.sc.slice(); r.winner=m.winner; r.pens=m.pens?{sc:m.pens,w:m.winner}:null; r.goals=m.goals.slice();
+  if(m.pens) M.shown.unshift({m:90,t:"info",txt:`Penaltis: ${M.desc[0].name} ${m.pens[0]}-${m.pens[1]} ${M.desc[1].name}`});
+  M.waitTxt=null; M.inMoment=false; M.paused=false; M.waitLive=false;
+  M.frames.splice(M.i,0,{m:90,ev:[{m:90,t:"end",txt:"¡Final del partido!"}],end:1}); tick();
+}
+// ---------- tanda 1 vs 1 ----------
+function duelPensOpen(){
+  const M=G.match; M.duel={seen:0,anim:false,sent:{},stage:null};
+  const w=document.createElement("div"); w.className="mom"; w.id="mom"; document.body.appendChild(w); M.duel.w=w; duelPensUpdate();
+}
+function duelHeader(dp){ const M=G.match; const d0=M.desc[0], d1=M.desc[1];
+  return `<div class="mom-top"><span class="chip">🎯 Penaltis 1 vs 1</span><span class="mom-sc">${esc(d0.name)} <b>${dp.sc[0]}-${dp.sc[1]}</b> ${esc(d1.name)}</span></div>
+  <div class="pk-dots">${[0,1].map(s=>{ const k=dp.kicks.filter(x=>x.side===s); return `<div>${k.map(x=>x.ok?"🟢":"🔴").join("")}${"⚪".repeat(Math.max(0,5-k.length))}</div>`; }).join("")}</div>`; }
+function duelPensUpdate(){
+  const M=G.match, D=M.duel; if(!D||D.anim) return; const m=liveMatchRef(); if(!m||!m.dp) return; const dp=m.dp;
+  if(D.seen<dp.kicks.length){ const k=dp.kicks[D.seen]; D.seen++; duelAnimKick(dp,k); return; }
+  if(dp.done){ if(D.stage){ D.stage.dispose(); D.stage=null; } D.w.innerHTML=duelHeader(dp)+`<div class="pk-res">${dp.sc[M.me]>dp.sc[1-M.me]?"🏆 ¡Ganas la tanda!":"💔 Pierdes la tanda"}</div>`;
+    setTimeout(()=>{ D.w.remove(); M.duel=null; const mm=liveMatchRef(); if(mm&&mm.done) liveFinish(mm); },1800); D.anim=true; return; }
+  const T=dp.turn; if(!T) return; const key=T.k+":"+(T.side===M.me?"s":"k"); if(D.view===key) return; D.view=key;
+  const iShoot=T.side===M.me; const opp=M.desc[1-M.me].name;
+  const shCol=T.side===M.me?myKit(M.desc[1-M.me].c1):colOf(M.desc[T.side].c1), gkCol=T.side===M.me?"#ffd166":"#3ee08f";
+  if(iShoot){
+    D.w.innerHTML=duelHeader(dp)+`<div class="mom-cv"><canvas id="pcv"></canvas><div class="mom-big" id="mbig"></div></div><div class="mom-msg" id="pmsg">Lanza <b>${esc(T.shooter.n)}</b> contra <b>${esc(T.keeper.n)}</b>. <b>Arrastra hasta el punto de la portería</b>: ${esc(opp)} intentará adivinarlo.</div>`;
+    const cv=duelCanvas(); const st=duelStage(cv,T,shCol,gkCol); let a=null, path=[];
+    cv.addEventListener("pointerdown",e=>{ a={x:e.clientX,y:e.clientY,t:performance.now()}; path=[{px:e.clientX,py:e.clientY}]; });
+    cv.addEventListener("pointermove",e=>{ if(a) path.push({px:e.clientX,py:e.clientY}); });
+    cv.addEventListener("pointerup",e=>{ if(!a) return; const dx=e.clientX-a.x, dy=e.clientY-a.y; const dur=Math.max(40,performance.now()-a.t); const a0=a; a=null; if(dy>-15) return; cv.style.pointerEvents="none";
+      let tx=50,th=1; if(st){ const gp=st.st.goalPoint(e.clientX,e.clientY); if(gp){ tx=gp.x; th=Math.max(0,gp.h); } } else { tx=50+dx/cv.clientWidth*30; th=clamp((-dy/cv.clientHeight)*6,0,6); }
+      const pow=clamp(.35+Math.hypot(dx,dy)/dur*.45,.4,1.3);
+      send({t:"pshot",r:M.liveRef.r,j:M.liveRef.j,k:T.k,tx,th,pow,spin:curveOf(path,{px:a0.x,py:a0.y},{px:e.clientX,py:e.clientY})});
+      const pm=document.getElementById("pmsg"); if(pm) pm.innerHTML=`⏳ Esperando a que <b>${esc(opp)}</b> elija hacia dónde se tira…`; });
+  } else {
+    D.w.innerHTML=duelHeader(dp)+`<div class="mom-cv"><canvas id="pcv"></canvas><div class="mom-big" id="mbig"></div></div><div class="mom-msg" id="pmsg">Lanza <b>${esc(T.shooter.n)}</b> (${esc(opp)}). ¿Hacia dónde se tira <b>${esc(T.keeper.n)}</b>?</div>
+      <div class="row" style="justify-content:center;gap:10px;margin-top:10px" id="dvb"><button class="btn big" style="width:auto" data-dv="0">⬅️</button><button class="btn big" style="width:auto" data-dv="1">⏺</button><button class="btn big" style="width:auto" data-dv="2">➡️</button></div>`;
+    const cv=duelCanvas(); duelStage(cv,T,shCol,gkCol);
+    D.w.querySelectorAll("[data-dv]").forEach(b=>b.addEventListener("click",()=>{ D.w.querySelectorAll("[data-dv]").forEach(x=>x.disabled=true); send({t:"pdive",r:M.liveRef.r,j:M.liveRef.j,k:T.k,d:+b.dataset.dv});
+      const pm=document.getElementById("pmsg"); if(pm) pm.innerHTML=`⏳ Esperando el lanzamiento de <b>${esc(opp)}</b>…`; }));
+  }
+}
+function duelCanvas(){ const cv=document.getElementById("pcv"); const wd=Math.min(window.innerWidth-16,520), ht=Math.min(wd*.95,window.innerHeight-260); cv.style.width=wd+"px"; cv.style.height=ht+"px"; return cv; }
+function duelStage(cv,T,shCol,gkCol){ const D=G.match.duel; if(D.stage){ D.stage.dispose(); D.stage=null; } if(!loadThree()) return null;
+  try{ const st=new Stage3D(cv); D.stage=st; const gk=st.player(gkCol,"#222",null,{socks:gkCol}); st.place(gk,50,7.2,0,true);
+    const sh=st.player(shCol,"#0b1433",null,{socks:shCol}); st.place(sh,44.2,27.8,Math.PI*.8,true); st.ring.visible=false; st.setBall(50,24,0);
+    st.camPos.set(3,10,-16); st.camLook.set(0,2.5,-64); st.camT.p.set(3.5,9,-20); st.camT.l.set(0,2.5,-64); D.g={st,gk,sh}; return D.g; }catch(e){ console.warn(e); return null; } }
+function duelAnimKick(dp,k){
+  const M=G.match, D=M.duel; D.anim=true; D.view=null;
+  const mine=k.side===M.me; const shCol=mine?myKit(M.desc[1-M.me].c1):colOf(M.desc[k.side].c1), gkCol=mine?"#ffd166":"#3ee08f";
+  if(!document.getElementById("pcv")){ D.w.innerHTML=duelHeader(dp)+`<div class="mom-cv"><canvas id="pcv"></canvas><div class="mom-big" id="mbig"></div></div><div class="mom-msg" id="pmsg"></div>`; }
+  const dv=document.getElementById("dvb"); if(dv) dv.remove();
+  const cv=duelCanvas(); let g=D.g&&D.stage?D.g:duelStage(cv,{},shCol,gkCol);
+  const pm=document.getElementById("pmsg"); if(pm) pm.innerHTML=`Lanza <b>${esc(k.shooter)}</b>…`;
+  const fin=()=>{ const [t,c]=OUT_TXT[k.res]||["",""]; const good=(k.ok&&mine)||(!k.ok&&!mine); const b=document.getElementById("mbig");
+    if(b){ b.textContent=k.ok?"¡GOL!":k.res==="save"?"¡PARADA!":t; b.style.color=good?"#ffd166":"#ff6b81"; b.classList.remove("on"); void b.offsetWidth; b.classList.add("on"); }
+    setTimeout(()=>{ D.anim=false; D.g=null; if(D.stage){ D.stage.dispose(); D.stage=null; } const hd=D.w.querySelector(".mom-top"); duelPensUpdate(); },1500); };
+  if(!g){ fin(); return; } g.st.kick(g.sh);
+  let i=0; const P=k.path; const step=()=>{ if(i>=P.length){ if(k.ok) g.st.shake=.8; fin(); return; } const [bx,by,bh,gx,gh,net]=P[i++];
+    g.st.setBall(bx,by,bh); g.st.place(g.gk,gx,7.2,0,true); const d=clamp((gx-50)/5,-1,1); g.gk.rotation.z=-d*(1.2+Math.max(0,-gh)*.25); g.gk.position.y=Math.max(0,gh*.9+Math.abs(d)*.6); g.gk.userData.dive=Math.abs(d); if(net&&!D.netDone){ D.netDone=1; g.st.netHit(); }
+    setTimeout(step,1000/30/.85); };
+  D.netDone=0; setTimeout(step,200);
+}
 // ================== MODO ONLINE (salas P2P, el anfitrión es la autoridad) ==================
 const PEER_PREFIX="clubsxi-v2-";
 const SESS_KEY="clubsxi_session_v1", KEY_KEY="clubsxi_key_v1";
@@ -2504,7 +2688,7 @@ function broadcast(){
 }
 
 // ---------- ANFITRIÓN ----------
-function newRoomState(code){ return {v:1,code,phase:"lobby",seed:Math.floor(Math.random()*1e9),opts:{eras:OPT.eras.slice(),blind:false,fill:true,skips:3},players:{},order:[],cup:null,host:NET.key,created:Date.now()}; }
+function newRoomState(code){ return {v:1,code,phase:"lobby",seed:Math.floor(Math.random()*1e9),opts:{eras:OPT.eras.slice(),blind:false,fill:true,skips:3,live:true},players:{},order:[],cup:null,host:NET.key,created:Date.now()}; }
 function addPlayer(S,key,name,formation){
   const used=new Set(Object.values(S.players).map(p=>p.color)); const color=COLORS.find(c=>!used.has(c))||COLORS[0];
   S.players[key]={name:(name||"Jugador").slice(0,18),formation:FORMATIONS[formation]?formation:"4-3-3",style:"eq",color,online:true,draft:null,ack:-1};
@@ -2555,6 +2739,7 @@ function hostConnClosed(conn){
 }
 function hostHandle(key,d,conn){
   const S=NET.S; const P=S.players[key]; const isHost=key===S.host;
+  if(["mres","mend","mpens","pshot","pdive"].includes(d.t)){ if(P) duelHandle(key,d); return; }
   switch(d.t){
     case "hello":
       if(!P){
@@ -2620,13 +2805,14 @@ function nextRound(){
     if(w.length===1){ C.champion=w[0]; S.phase="end"; return; }
     const pairs=[]; for(let i=0;i<w.length;i+=2) pairs.push([w[i],w[i+1]]); C.rounds[C.r+1]=pairs; }
   C.r++;
-  C.res[C.r]=C.rounds[C.r].map(([a,b])=>{ const r=simulateMatch(teamSide(C.teams[a]),teamSide(C.teams[b]),true);
+  C.res[C.r]=C.rounds[C.r].map(([a,b])=>{ if(isLive()&&(C.teams[a].k||C.teams[b].k)) return createLive(a,b); const r=simulateMatch(teamSide(C.teams[a]),teamSide(C.teams[b]),true);
     return {a,b,sc:r.sc,pens:r.pens?r.pens.sc:null,et:r.et,winner:r.winner,ev:r.ev,stats:r.stats,rat:r.rat,goals:r.goals}; });
 }
 function curIndex(){ const S=NET.S; return S.cup?S.cup.r:-1; }
 function checkAdvance(){
   const S=NET.S; if(S.phase!=="cup") return;
   const n=curIndex(); const humans=S.cup.teams.filter(t=>t.k&&S.players[t.k]).map(t=>S.players[t.k]);
+  if(!S.cup.res[n].every(x=>x.done!==false)) return;
   if(humans.every(P=>P.ack>=n||!P.online)&&humans.some(P=>P.online)){ nextRound(); }
 }
 function cupFormat(n){ if(n<=2) return "<b>final directa</b>"+(n<2?" contra un campeón histórico":""); if(n<=4) return "<b>semifinales y final</b>"+(n===3?" (a uno le toca la CPU en semis)":""); return "<b>cuartos, semis y final</b>"+(n<8?" (los huecos los ocupan campeones históricos)":""); }
@@ -2684,6 +2870,7 @@ function leaveRoom(){
 // ---------- ENRUTADO SEGÚN EL ESTADO ----------
 function onState(S){
   const prev=NET.S; NET.S=S;
+  if(G&&G.match&&G.match.onLive&&!G.match.done&&G.screen==="match"){ try{ G.match.onLive(); }catch(e){ console.error(e); } }
   const me=S.players[NET.key];
   if(!me){ if(prev&&prev.players[NET.key]){ leaveLocal(); modal(`<h3>Fuera de la sala</h3><p>Ya no estás en la sala.</p><button class="btn pri" style="width:100%" data-act="close">Vale</button>`); } return; }
   const scr=G&&G.screen;
@@ -2773,6 +2960,7 @@ function rLobby(){
       <div class="sec-t" style="margin-top:6px">Épocas del sorteo</div>
       <div class="row wrap">${ERAS.map((e,i)=>`<button class="chip ${S.opts.eras[i]?"on":""}" ${isHost?`data-act="oera" data-i="${i}"`:"disabled"}>${e[0]}</button>`).join("")}</div>
       <div class="tog" style="margin-top:12px"><div><b>Modo a ciegas</b><div class="mut" style="font-size:12.5px">Valoraciones ocultas durante el sorteo.</div></div><button class="sw ${S.opts.blind?"on":""}" ${isHost?`data-act="oblind"`:"disabled"}></button></div>
+      <div class="tog" style="margin-top:8px"><div><b>🎮 Partidos jugables (1 vs 1)</b><div class="mut" style="font-size:12.5px">Cada uno juega en 3D las ocasiones de su equipo, a la vez que su rival. Si empatan dos amigos: penaltis 1 vs 1.</div></div><button class="sw ${S.opts.live!==false?"on":""}" ${isHost?`data-act="olive"`:"disabled"}></button></div>
       <div class="mut" style="font-size:12.5px;margin-top:12px;line-height:1.5">📋 <b>Formato:</b> cada uno sortea sus campeones <b>al azar</b>, pero cada jugador solo puede ficharlo <b>uno</b>: si te lo quitan antes, te aparecerá bloqueado. Con los onces hechos se juega un <b>torneo a eliminatoria</b> (prórroga y penaltis): ${cupFormat(S.order.length)}.</div>
       <div style="margin-top:14px">${isHost?`<button class="btn gold big" data-act="ostart">🎲 Empezar el sorteo</button>${S.order.length<2?`<div class="mut" style="font-size:12px;text-align:center;margin-top:6px">Puedes empezar solo, pero es mejor con amigos.</div>`:""}`:`<div class="banner" style="text-align:center">Esperando a que el anfitrión empiece el sorteo…</div>`}</div>
     </div>
@@ -2793,6 +2981,8 @@ function watchIndex(n){
   const myT=C.teams.findIndex(t=>t.k===NET.key);
   const isFinal=arr.length===1; const rn=roundName(arr.length*2);
   let r=arr.find(x=>x.a===myT||x.b===myT); let spect=false;
+  if(r&&r.live&&!r.done){ startLive(n,arr.indexOf(r),r.a===myT?0:1); return; }
+  if(!r&&arr.some(x=>x.live)){ NET.watched=n; sessSave(); go2("ostand"); return; }
   if(!r){ spect=true; r=arr.find(x=>C.teams[x.a].k&&C.teams[x.b].k)||arr.find(x=>C.teams[x.a].k||C.teams[x.b].k)||arr[0]; }
   if(!r.ev){ NET.watched=n; sessSave(); go2(S.phase==="end"?"oend":"ostand"); return; }
   const me=r.a===myT?0:r.b===myT?1:-1;
@@ -2808,7 +2998,8 @@ function watchIndex(n){
     return {verdict,extra};
   },cont:"owatched"});
 }
-function resLine(x){ const C=NET.S.cup; const A=C.teams[x.a],B=C.teams[x.b]; const w=x.winner==null?-1:winnerOf(x);
+function resLine(x){ const C=NET.S.cup; const A=C.teams[x.a],B=C.teams[x.b];
+  if(x.done===false) return `<div class="res-l"><span style="flex:1;text-align:right;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(teamName(A))}</span><span class="sc" style="color:var(--warn)">🎮 en juego</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(teamName(B))}</span></div>`; const w=x.winner==null?-1:winnerOf(x);
   const mk=(t,i)=>`style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;${t.k===NET.key?"color:var(--acc);":""}${i===w?"font-weight:800":"opacity:.7"}"`;
   return `<div class="res-l"><span ${mk(A,x.a)} class="ra">${esc(teamName(A))}</span><span class="sc">${x.sc[0]}-${x.sc[1]}${x.pens?` <small>(${x.pens[0]}-${x.pens[1]}p)</small>`:x.et?` <small>pr.</small>`:""}</span><span ${mk(B,x.b)}>${esc(teamName(B))}</span></div>`; }
 function bracketHTML(){
@@ -2818,7 +3009,7 @@ function bracketHTML(){
     for(let j=0;j<cnt;j++){ const m=res&&res[j]; const p=pairs&&pairs[j];
       const line=(ti,sc,win)=>{ if(ti==null) return `<div class="br-t tbd">Por decidir</div>`; const t=C.teams[ti]; const P=t.k&&S.players[t.k];
         return `<div class="br-t ${win?"win":""} ${t.k===NET.key?"me":""}" data-act="oteam" data-i="${ti}">${t.k?`<span class="dot" style="background:${P?P.color:"#555"}"></span>`:crest(EDS[t.e].k,"xs")}<span class="nm">${esc(teamName(t))}</span><b>${sc==null?"":sc}</b></div>`; };
-      const watched=m&&NET.watched>=i;
+      const watched=m&&m.done!==false&&(NET.watched>=i||m.live);
       h+=`<div class="br-m">${line(p?p[0]:null,watched?m.sc[0]+(m.pens?` (${m.pens[0]})`:""):null,watched&&m.winner===0)}${line(p?p[1]:null,watched?m.sc[1]+(m.pens?` (${m.pens[1]})`:""):null,watched&&m.winner===1)}</div>`; }
     h+=`</div>`; }
   return h+`</div>`;
@@ -2884,6 +3075,7 @@ function onlineAction(a,b){
     case "oera": { const e=S.opts.eras.slice(); const i=+b.dataset.i; e[i]=!e[i]; if(!e.some(Boolean)) e[i]=true; send({t:"opts",opts:{eras:e}}); return true; }
     case "oblind": send({t:"opts",opts:{blind:!S.opts.blind}}); return true;
     case "ostart": send({t:"start"}); return true;
+    case "olive": send({t:"opts",opts:{live:S.opts.live===false}}); return true;
     case "okick": send({t:"kick",k:b.dataset.k}); return true;
     case "odone": G.name=((document.getElementById("tname")||{}).value||G.name).trim().slice(0,22)||G.name; send({t:"done",draft:draftState(true),style:G.style,team:G.name}); return true;
     case "owatched": NET.watched=G.match.idx; sessSave(); go2(NET.S.phase==="end"?"oend":"ostand"); return true;
